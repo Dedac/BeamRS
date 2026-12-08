@@ -4,11 +4,12 @@ use anyhow::Result;
 use axum::{
     body::Body,
     extract::{
-        rejection::{JsonRejection, QueryRejection},
-        FromRef, Path, Query, State,
+        rejection::{FormRejection, JsonRejection, QueryRejection},
+        Form, FromRef, Path, Query, State,
     },
-    http::{Request, StatusCode},
-    response::{Html, IntoResponse, Response},
+    http::{header, HeaderValue, Request, StatusCode},
+    middleware,
+    response::{Html, IntoResponse, Redirect, Response},
     routing::{delete, get, patch, post},
     Json, Router,
 };
@@ -27,6 +28,7 @@ use crate::{
         FeedCursor, FeedPage, Frequency, FrequencyInput, PrismInput, PrismResult, Ray, RayInput,
         User, UsernameInput, DEFAULT_FEED_PAGE_SIZE, MAX_FEED_PAGE_SIZE,
     },
+    locale::{Locale, LOCALE_COOKIE},
     repository::{BeamRepository, BeamStore, RepositoryError},
 };
 
@@ -73,6 +75,9 @@ pub fn router(state: AppState) -> Router {
     let routes = generate_route_list(App);
     let leptos_options = state.leptos_options.clone();
     Router::new()
+        .leptos_routes(&state, routes, move || shell(leptos_options.clone()))
+        .route_layer(middleware::map_response(vary_by_language))
+        .route("/settings/language", post(set_language))
         .route("/health", get(health_check))
         .route(
             "/api/frequencies",
@@ -92,10 +97,39 @@ pub fn router(state: AppState) -> Router {
         .route("/api/rays", post(create_ray))
         .route("/api/prisms", post(add_prism))
         .route("/api/prisms/{user_id}/{ray_id}", delete(remove_prism))
-        .leptos_routes(&state, routes, move || shell(leptos_options.clone()))
         .fallback(file_and_error_handler)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+async fn vary_by_language(mut response: Response) -> Response {
+    response.headers_mut().append(
+        header::VARY,
+        HeaderValue::from_static("Cookie, Accept-Language"),
+    );
+    response
+}
+
+#[derive(Deserialize)]
+struct LanguageForm {
+    lang: String,
+}
+
+async fn set_language(
+    form: Result<Form<LanguageForm>, FormRejection>,
+) -> Result<Response, StatusCode> {
+    let Form(form) = form.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let locale = Locale::from_code(&form.lang).ok_or(StatusCode::BAD_REQUEST)?;
+    let cookie = format!(
+        "{LOCALE_COOKIE}={}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly",
+        locale.code()
+    );
+    Ok((
+        [(header::SET_COOKIE, cookie)],
+        [(header::CACHE_CONTROL, "no-store")],
+        Redirect::to("/settings"),
+    )
+        .into_response())
 }
 
 async fn health_check() -> StatusCode {
@@ -667,6 +701,88 @@ mod tests {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
         (status, value)
+    }
+
+    async fn post_language(app: &Router, body: &'static str) -> Response {
+        app.clone()
+            .oneshot(
+                Request::post("/settings/language")
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn settings_renders_translated_copy_for_each_supported_language() {
+        let app = test_app();
+        for (tag, heading) in [
+            ("en", "Settings"),
+            ("fr", "Paramètres"),
+            ("es", "Ajustes"),
+            ("ru", "Настройки"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::get("/settings")
+                        .header(header::ACCEPT_LANGUAGE, tag)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains(&format!("<html lang=\"{tag}\"")), "{tag}");
+            assert!(html.contains(&format!("<h1>{heading}</h1>")), "{tag}");
+        }
+    }
+
+    #[tokio::test]
+    async fn language_form_sets_a_persistent_cookie_and_redirects_to_settings() {
+        let app = test_app();
+        let response = post_language(&app, "lang=ru&next=%2Felsewhere").await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let headers = response.headers();
+        assert_eq!(headers[header::LOCATION], "/settings");
+        let cookie = headers[header::SET_COOKIE].to_str().unwrap();
+        assert_eq!(
+            cookie,
+            "beamrs_lang=ru; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly"
+        );
+        let page = app
+            .oneshot(
+                Request::get("/settings")
+                    .header(header::COOKIE, cookie.split_once(';').unwrap().0)
+                    .header(header::ACCEPT_LANGUAGE, "fr")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(page
+            .headers()
+            .get_all(header::VARY)
+            .iter()
+            .any(|value| value == "Cookie, Accept-Language"));
+        let bytes = page.into_body().collect().await.unwrap().to_bytes();
+        assert!(std::str::from_utf8(&bytes)
+            .unwrap()
+            .contains("<html lang=\"ru\""));
+    }
+
+    #[tokio::test]
+    async fn language_form_rejects_missing_or_unsupported_values_without_setting_a_cookie() {
+        let app = test_app();
+        for body in ["", "lang=zh", "lang=FR", "lang=fr-CA", "lang=es&lang=ru"] {
+            let response = post_language(&app, body).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+            assert!(!response.headers().contains_key(header::SET_COOKIE));
+        }
     }
 
     #[tokio::test]

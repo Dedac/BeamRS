@@ -17,7 +17,7 @@
 html { min-width: 320px; background: var(--bg); }
 body { margin: 0; color: var(--text); background: radial-gradient(circle at 80% 0, #161c29 0, var(--bg) 40%); min-height: 100vh; }
 a { color: inherit; }
-button, input, textarea { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: wait; opacity: .65; }
 
@@ -49,8 +49,8 @@ button:disabled { cursor: wait; opacity: .65; }
 .compact-form.visible { display: block; }
 .compact-form label, .stacked-form label, .composer-panel label { display: block; margin-bottom: .55rem; color: var(--muted); font-size: .82rem; font-weight: 700; }
 .input-row { display: grid; grid-template-columns: 1fr auto; gap: .4rem; }
-input, textarea { width: 100%; color: var(--text); background: #0b0f16; border: 1px solid var(--border); border-radius: .45rem; padding: .75rem .8rem; outline: none; }
-input:focus, textarea:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 48, 79, .13); }
+input, select, textarea { width: 100%; color: var(--text); background: #0b0f16; border: 1px solid var(--border); border-radius: .45rem; padding: .75rem .8rem; outline: none; }
+input:focus, select:focus, textarea:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 48, 79, .13); }
 .input-row button { width: 42px; border: 0; border-radius: .45rem; color: white; background: var(--red); cursor: pointer; font-size: 1.2rem; }
 .form-status { min-height: 1.2em; margin: .5rem 0 0; color: var(--cyan); font-size: .78rem; }
 .form-status.error { color: var(--red-soft); }
