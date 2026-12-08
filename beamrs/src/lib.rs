@@ -3,6 +3,8 @@
 pub mod app;
 pub mod client;
 pub mod domain;
+mod locale;
+mod messages;
 
 #[cfg(feature = "ssr")]
 pub mod config;

@@ -8,6 +8,11 @@ use crate::domain::{FrequencyInput, PrismInput, RayInput, UsernameInput, DEFAULT
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 const STORAGE_KEY: &str = "beamrs.identity";
 
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn messages() -> &'static crate::messages::ClientMessages {
+    crate::locale::current_locale().client_messages()
+}
+
 #[cfg(any(all(feature = "hydrate", target_arch = "wasm32"), test))]
 #[derive(Debug, serde::Deserialize)]
 struct ErrorBody {
@@ -18,19 +23,21 @@ struct ErrorBody {
 async fn parse_response<T: DeserializeOwned>(
     response: gloo_net::http::Response,
 ) -> Result<T, String> {
+    let locale = crate::locale::current_locale();
+    let m = locale.client_messages();
     if response.ok() {
         return response
             .json::<T>()
             .await
-            .map_err(|error| format!("invalid server response: {error}"));
+            .map_err(|error| format!("{}: {error}", m.invalid_response));
     }
 
     let status = response.status();
     let message = response
         .json::<ErrorBody>()
         .await
-        .map(|body| body.error)
-        .unwrap_or_else(|_| format!("request failed with status {status}"));
+        .map(|body| crate::messages::api_error(locale, body.error))
+        .unwrap_or_else(|_| format!("{} {status}", m.failed_status));
     Err(message)
 }
 
@@ -39,7 +46,7 @@ async fn get<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     let response = gloo_net::http::Request::get(path)
         .send()
         .await
-        .map_err(|error| format!("network request failed: {error}"))?;
+        .map_err(|error| format!("{}: {error}", messages().network_failed))?;
     parse_response(response).await
 }
 
@@ -60,14 +67,14 @@ async fn send<B: Serialize + ?Sized, T: DeserializeOwned>(
     let request = match method {
         "POST" => gloo_net::http::Request::post(path),
         "PATCH" => gloo_net::http::Request::patch(path),
-        _ => return Err(format!("unsupported client method: {method}")),
+        _ => return Err(format!("{}: {method}", messages().unsupported_method)),
     };
     let response = request
         .json(body)
-        .map_err(|error| format!("could not encode request: {error}"))?
+        .map_err(|error| format!("{}: {error}", messages().encode_request))?
         .send()
         .await
-        .map_err(|error| format!("network request failed: {error}"))?;
+        .map_err(|error| format!("{}: {error}", messages().network_failed))?;
     parse_response(response).await
 }
 
@@ -76,7 +83,7 @@ async fn delete<T: DeserializeOwned>(path: &str) -> Result<T, String> {
     let response = gloo_net::http::Request::delete(path)
         .send()
         .await
-        .map_err(|error| format!("network request failed: {error}"))?;
+        .map_err(|error| format!("{}: {error}", messages().network_failed))?;
     parse_response(response).await
 }
 
@@ -203,17 +210,22 @@ pub async fn update_username(user_id: i32, username: String) -> Result<User, Str
     }
 }
 
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn browser_storage() -> Result<web_sys::Storage, String> {
+    let m = messages();
+    web_sys::window()
+        .ok_or_else(|| m.window_missing.to_string())?
+        .local_storage()
+        .map_err(|_| m.storage_access.to_string())?
+        .ok_or_else(|| m.storage_missing.to_string())
+}
+
 pub async fn load_identity() -> Result<User, String> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        let storage = web_sys::window()
-            .ok_or_else(|| "browser window is unavailable".to_string())?
-            .local_storage()
-            .map_err(|_| "could not access browser storage".to_string())?
-            .ok_or_else(|| "browser storage is unavailable".to_string())?;
-        let saved = storage
+        let saved = browser_storage()?
             .get_item(STORAGE_KEY)
-            .map_err(|_| "could not read browser identity".to_string())?
+            .map_err(|_| messages().identity_read.to_string())?
             .and_then(|value| serde_json::from_str::<User>(&value).ok());
         let username = saved
             .map(|user| user.username)
@@ -229,16 +241,11 @@ pub async fn load_identity() -> Result<User, String> {
 pub fn store_identity(user: &User) -> Result<(), String> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        let storage = web_sys::window()
-            .ok_or_else(|| "browser window is unavailable".to_string())?
-            .local_storage()
-            .map_err(|_| "could not access browser storage".to_string())?
-            .ok_or_else(|| "browser storage is unavailable".to_string())?;
         let value = serde_json::to_string(user)
-            .map_err(|error| format!("could not encode browser identity: {error}"))?;
-        storage
+            .map_err(|error| format!("{}: {error}", messages().identity_encode))?;
+        browser_storage()?
             .set_item(STORAGE_KEY, &value)
-            .map_err(|_| "could not persist browser identity".to_string())
+            .map_err(|_| messages().identity_save.to_string())
     }
     #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
     {

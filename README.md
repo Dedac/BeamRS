@@ -9,6 +9,12 @@ create and browse frequencies, transmit short rays, prism/unprism rays, and
 view authored or prismed rays on user profiles. The settings page includes an
 animated canvas beam and visible pass counter.
 
+The interface supports English, French, Spanish, and Russian. BeamRS uses a
+supported language from the browser’s preferences, or English when none matches.
+To override it, open **Settings → Language**, choose a language, and apply it.
+The choice is saved in a cookie for this browser and takes effect when the
+server renders the page. Names, frequency names, and ray text are never translated.
+
 ## Architecture
 
 ```text

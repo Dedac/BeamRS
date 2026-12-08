@@ -12,7 +12,13 @@ use leptos_router::{
 use crate::{
     client,
     domain::{FeedPage, Frequency, Ray, User, MAX_RAY_TEXT_LEN},
+    locale::{current_locale, Locale},
+    messages::Messages,
 };
+
+fn messages() -> &'static Messages {
+    expect_context::<Locale>().messages()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum IdentityState {
@@ -65,9 +71,10 @@ impl FrequencyCreationContext {
 }
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
+    let lang = current_locale().code();
     view! {
         <!DOCTYPE html>
-        <html lang="en">
+        <html lang=lang>
             <head>
                 <meta charset="utf-8"/>
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -85,6 +92,9 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
 #[component]
 pub fn App() -> impl IntoView {
     provide_meta_context();
+    let locale = current_locale();
+    provide_context(locale);
+    let m = locale.messages();
 
     let identity = RwSignal::new(IdentityState::Loading);
     let toast = ToastContext {
@@ -110,9 +120,9 @@ pub fn App() -> impl IntoView {
     view! {
         <Stylesheet id="leptos" href="/pkg/beamrs.css"/>
         <Title text="BeamRS"/>
-        <Meta name="description" content="BeamRS, a pun-powered social feed built with Rust"/>
+        <Meta name="description" content=m.description/>
         <Router>
-            <a class="skip-link" href="#main-content">"Skip to content"</a>
+            <a class="skip-link" href="#main-content">{m.skip}</a>
             <SiteHeader/>
             <div class="app-layout">
                 <Sidebar/>
@@ -134,6 +144,7 @@ pub fn App() -> impl IntoView {
 
 #[component]
 fn SiteHeader() -> impl IntoView {
+    let m = messages();
     let location = use_location();
     let identity = expect_context::<RwSignal<IdentityState>>();
     let profile_path = move || match identity.get() {
@@ -143,18 +154,18 @@ fn SiteHeader() -> impl IntoView {
 
     view! {
         <header class="site-header">
-            <A href="/" attr:class="brand" attr:aria-label="BeamRS home">
+            <A href="/" attr:class="brand" attr:aria-label=m.brand_home>
                 <span class="brand-mark" aria-hidden="true">"◭"</span>
                 <span>"BEAM"</span>
                 <small>"RS"</small>
             </A>
-            <p class="tagline">"A social network with a focused wavelength."</p>
-            <nav class="top-nav" aria-label="Primary navigation">
+            <p class="tagline">{m.tagline}</p>
+            <nav class="top-nav" aria-label=m.nav>
                 <A
                     href="/"
                     attr:class=move || if location.pathname.get() == "/" { "active" } else { "" }
                 >
-                    "Home"
+                    {m.home}
                 </A>
                 <A
                     href="/settings"
@@ -162,9 +173,9 @@ fn SiteHeader() -> impl IntoView {
                         if location.pathname.get() == "/settings" { "active" } else { "" }
                     }
                 >
-                    "Settings"
+                    {m.settings}
                 </A>
-                <A href=profile_path attr:id="my-profile-link">"See Myself"</A>
+                <A href=profile_path attr:id="my-profile-link">{m.profile}</A>
             </nav>
         </header>
     }
@@ -172,6 +183,7 @@ fn SiteHeader() -> impl IntoView {
 
 #[component]
 fn Sidebar() -> impl IntoView {
+    let m = messages();
     let frequencies = LocalResource::new(client::list_frequencies);
     let name = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
@@ -196,7 +208,7 @@ fn Sidebar() -> impl IntoView {
             return;
         }
         pending.set(true);
-        status.set(Some(("Creating frequency…".to_string(), false)));
+        status.set(Some((m.creating.to_string(), false)));
         let requested_name = name.get_untracked();
         let navigate = navigate.clone();
         spawn_local(async move {
@@ -214,19 +226,19 @@ fn Sidebar() -> impl IntoView {
     };
 
     view! {
-        <aside class="sidebar" aria-label="Frequency navigation">
+        <aside class="sidebar" aria-label=m.frequency_nav>
             <div class="sidebar-heading">
-                <h2>"Frequencies"</h2>
+                <h2>{m.frequencies}</h2>
                 <span class="live-dot" aria-hidden="true"></span>
             </div>
             <nav class="frequency-list">
                 {move || match frequencies.get() {
-                    None => view! { <span class="loading-state">"Tuning…"</span> }.into_any(),
+                    None => view! { <span class="loading-state">{m.tuning}</span> }.into_any(),
                     Some(Err(error)) => {
                         view! { <span class="inline-error">{error}</span> }.into_any()
                     }
                     Some(Ok(items)) if items.is_empty() => {
-                        view! { <span class="loading-state">"No frequencies yet."</span> }
+                        view! { <span class="loading-state">{m.no_frequencies}</span> }
                             .into_any()
                     }
                     Some(Ok(items)) => {
@@ -255,19 +267,19 @@ fn Sidebar() -> impl IntoView {
                 }
                 on:submit=submit
             >
-                <label for="frequency-name">"New frequency"</label>
+                <label for="frequency-name">{m.new_frequency}</label>
                 <div class="input-row">
                     <input
                         id="frequency-name"
                         name="name"
                         maxlength="60"
-                        placeholder="rustaceans"
+                        placeholder=m.frequency_hint
                         required
                         node_ref=name_input
                         prop:value=move || name.get()
                         on:input=move |event| name.set(event_target_value(&event))
                     />
-                    <button type="submit" aria-label="Create frequency" disabled=move || pending.get()>
+                    <button type="submit" aria-label=m.create_frequency disabled=move || pending.get()>
                         "+"
                     </button>
                 </div>
@@ -280,15 +292,16 @@ fn Sidebar() -> impl IntoView {
 
 #[component]
 fn IdentityCard() -> impl IntoView {
+    let m = messages();
     let identity = expect_context::<RwSignal<IdentityState>>();
     view! {
         <div class="identity-card">
-            <span>"Transmitting as"</span>
+            <span>{m.transmitting_as}</span>
             <strong>
                 {move || match identity.get() {
-                    IdentityState::Loading => "Connecting…".to_string(),
+                    IdentityState::Loading => m.connecting.to_string(),
                     IdentityState::Ready(user) => user.username,
-                    IdentityState::Error(_) => "Offline".to_string(),
+                    IdentityState::Error(_) => m.offline.to_string(),
                 }}
             </strong>
         </div>
@@ -297,17 +310,18 @@ fn IdentityCard() -> impl IntoView {
 
 #[component]
 fn HomePage() -> impl IntoView {
+    let m = messages();
     let frequency_creation = expect_context::<FrequencyCreationContext>();
     let on_create_frequency = move |_| {
         frequency_creation.trigger();
     };
 
     view! {
-        <Title text="Home | BeamRS"/>
+        <Title text=format!("{} | BeamRS", m.home)/>
         <section class="welcome-panel">
-            <div class="eyebrow">"Rust-powered transmission"</div>
-            <h1>"Welcome to " <span>"BeamRS"</span></h1>
-            <p>"Pick a frequency, send a ray, and prism the signals that deserve a wider spectrum."</p>
+            <div class="eyebrow">{m.rust_powered}</div>
+            <h1>{m.welcome}<span>"BeamRS"</span></h1>
+            <p>{m.welcome_intro}</p>
             <div class="welcome-actions">
                 <button
                     type="button"
@@ -315,21 +329,22 @@ fn HomePage() -> impl IntoView {
                     aria-controls="frequency-creation-form"
                     on:click=on_create_frequency
                 >
-                    "Create a frequency"
+                    {m.create_frequency}
                 </button>
-                <A href="/settings" attr:class="text-link">"Tune your identity →"</A>
+                <A href="/settings" attr:class="text-link">{m.tune_identity}</A>
             </div>
         </section>
-        <section class="explainer-grid" aria-label="How BeamRS works">
-            <article><strong>"01"</strong><h2>"Tune in"</h2><p>"Frequencies keep every conversation on wavelength."</p></article>
-            <article><strong>"02"</strong><h2>"Send a ray"</h2><p>"Share a focused thought in 300 characters or fewer."</p></article>
-            <article><strong>"03"</strong><h2>"Prism it"</h2><p>"Refract a great ray to show that it resonated."</p></article>
+        <section class="explainer-grid" aria-label=m.how_it_works>
+            <article><strong>"01"</strong><h2>{m.tune_in}</h2><p>{m.tune_in_info}</p></article>
+            <article><strong>"02"</strong><h2>{m.send_ray}</h2><p>{m.send_ray_info}</p></article>
+            <article><strong>"03"</strong><h2>{m.prism_it}</h2><p>{m.prism_info}</p></article>
         </section>
     }
 }
 
 #[component]
 fn FrequencyPage() -> impl IntoView {
+    let m = messages();
     let params = use_params_map();
     let frequency_id = move || {
         params.with(|params| {
@@ -341,12 +356,15 @@ fn FrequencyPage() -> impl IntoView {
     let page = LocalResource::new(move || {
         let frequency_id = frequency_id();
         async move {
-            let frequency_id = frequency_id.ok_or_else(|| "invalid frequency id".to_string())?;
+            let frequency_id = frequency_id.ok_or_else(|| m.bad_frequency_id.to_string())?;
             let frequencies = client::list_frequencies().await?;
             let frequency = frequencies
                 .into_iter()
                 .find(|frequency| frequency.id == frequency_id)
-                .ok_or_else(|| format!("frequency {frequency_id} not found"))?;
+                .ok_or_else(|| {
+                    m.missing_frequency
+                        .replace("{id}", &frequency_id.to_string())
+                })?;
             let feed = client::list_frequency_rays(frequency_id, None).await?;
             Ok::<_, String>((frequency, feed))
         }
@@ -354,25 +372,25 @@ fn FrequencyPage() -> impl IntoView {
 
     view! {
         {move || match page.get() {
-            None => view! { <PageLoading message="Loading frequency…"/> }.into_any(),
+            None => view! { <PageLoading message=m.loading_frequency/> }.into_any(),
             Some(Err(error)) => view! { <PageError message=error/> }.into_any(),
             Some(Ok((frequency, feed))) => {
                 view! {
                     <Title text=format!("#{} | BeamRS", frequency.name)/>
                     <section class="page-heading frequency-heading">
                         <div>
-                            <span class="eyebrow">{format!("Frequency {}", frequency.id)}</span>
+                            <span class="eyebrow">{m.frequency_number.replace("{id}", &frequency.id.to_string())}</span>
                             <h1>"#"{frequency.name.clone()}</h1>
                         </div>
-                        <p>"Browse the latest rays on this wavelength."</p>
+                        <p>{m.frequency_intro}</p>
                     </section>
                     <RayComposer frequency=frequency.clone() on_created=move |_| page.refetch()/>
                     <section class="feed-section">
                         <PagedRayList
-                            title="Latest rays"
+                            title=m.latest
                             feed=FeedKind::Frequency(frequency.id)
                             initial=feed
-                            empty_message="This frequency is quiet. Send the first ray."
+                            empty_message=m.quiet
                         />
                     </section>
                 }
@@ -384,6 +402,7 @@ fn FrequencyPage() -> impl IntoView {
 
 #[component]
 fn RayComposer(frequency: Frequency, on_created: impl Fn(Ray) + Clone + 'static) -> impl IntoView {
+    let m = messages();
     let identity = expect_context::<RwSignal<IdentityState>>();
     let text = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
@@ -399,16 +418,16 @@ fn RayComposer(frequency: Frequency, on_created: impl Fn(Ray) + Clone + 'static)
         let user = match identity.get_untracked() {
             IdentityState::Ready(user) => user,
             IdentityState::Loading => {
-                status.set(Some(("Identity is still connecting.".to_string(), true)));
+                status.set(Some((m.identity_pending.to_string(), true)));
                 return;
             }
             IdentityState::Error(error) => {
-                status.set(Some((format!("Identity unavailable: {error}"), true)));
+                status.set(Some((format!("{}: {error}", m.identity_unavailable), true)));
                 return;
             }
         };
         pending.set(true);
-        status.set(Some(("Transmitting…".to_string(), false)));
+        status.set(Some((m.transmitting.to_string(), false)));
         let ray_text = text.get_untracked();
         let on_created = on_created.clone();
         spawn_local(async move {
@@ -427,13 +446,13 @@ fn RayComposer(frequency: Frequency, on_created: impl Fn(Ray) + Clone + 'static)
     view! {
         <section class="composer-panel">
             <form on:submit=submit>
-                <label for="ray-text">{format!("Send a ray to #{frequency_name}")}</label>
+                <label for="ray-text">{m.send_to.replace("{name}", &frequency_name)}</label>
                 <textarea
                     id="ray-text"
                     name="text"
                     maxlength=MAX_RAY_TEXT_LEN
                     rows="3"
-                    placeholder="What is on your wavelength?"
+                    placeholder=m.ray_hint
                     required
                     prop:value=move || text.get()
                     on:input=move |event| text.set(event_target_value(&event))
@@ -441,7 +460,7 @@ fn RayComposer(frequency: Frequency, on_created: impl Fn(Ray) + Clone + 'static)
                 <div class="composer-footer">
                     <span>{move || text.get().chars().count()}"/"{MAX_RAY_TEXT_LEN}</span>
                     <button class="primary-button" type="submit" disabled=move || pending.get()>
-                        "Transmit ray"
+                        {m.transmit}
                     </button>
                 </div>
                 <FormStatus status/>
@@ -452,12 +471,13 @@ fn RayComposer(frequency: Frequency, on_created: impl Fn(Ray) + Clone + 'static)
 
 #[component]
 fn UserPage() -> impl IntoView {
+    let m = messages();
     let params = use_params_map();
     let username = move || params.with(|params| params.get("username"));
     let page = LocalResource::new(move || {
         let username = username();
         async move {
-            let username = username.ok_or_else(|| "missing username".to_string())?;
+            let username = username.ok_or_else(|| m.missing_username.to_string())?;
             let authored = client::list_authored_rays(&username, None).await?;
             let prismed = client::list_prismed_rays(&username, None).await?;
             Ok::<_, String>((username, authored, prismed))
@@ -466,7 +486,7 @@ fn UserPage() -> impl IntoView {
 
     view! {
         {move || match page.get() {
-            None => view! { <PageLoading message="Loading profile…"/> }.into_any(),
+            None => view! { <PageLoading message=m.loading_profile/> }.into_any(),
             Some(Err(error)) => view! { <PageError message=error/> }.into_any(),
             Some(Ok((username, authored, prismed))) => {
                 let initial = username.chars().next().unwrap_or('?');
@@ -475,25 +495,25 @@ fn UserPage() -> impl IntoView {
                     <section class="profile-header">
                         <div class="avatar" aria-hidden="true">{initial}</div>
                         <div>
-                            <span class="eyebrow">"Beam profile"</span>
+                            <span class="eyebrow">{m.beam_profile}</span>
                             <h1>"@"{username.clone()}</h1>
-                            <p>"Browse the newest authored and prismed rays."</p>
+                            <p>{m.profile_intro}</p>
                         </div>
                     </section>
                     <section class="feed-section">
                         <PagedRayList
-                            title="Authored rays"
+                            title=m.authored
                             feed=FeedKind::Authored(username.clone())
                             initial=authored
-                            empty_message="No rays transmitted by this user yet."
+                            empty_message=m.no_authored
                         />
                     </section>
                     <section class="feed-section">
                         <PagedRayList
-                            title="Prismed rays"
+                            title=m.prismed
                             feed=FeedKind::Prismed(username.clone())
                             initial=prismed
-                            empty_message="No rays prismed by this user yet."
+                            empty_message=m.no_prismed
                         />
                     </section>
                 }
@@ -505,6 +525,8 @@ fn UserPage() -> impl IntoView {
 
 #[component]
 fn SettingsPage() -> impl IntoView {
+    let locale = expect_context::<Locale>();
+    let m = locale.messages();
     let identity = expect_context::<RwSignal<IdentityState>>();
     let username = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
@@ -525,16 +547,16 @@ fn SettingsPage() -> impl IntoView {
         let user = match identity.get_untracked() {
             IdentityState::Ready(user) => user,
             IdentityState::Loading => {
-                status.set(Some(("Identity is still connecting.".to_string(), true)));
+                status.set(Some((m.identity_pending.to_string(), true)));
                 return;
             }
             IdentityState::Error(error) => {
-                status.set(Some((format!("Identity unavailable: {error}"), true)));
+                status.set(Some((format!("{}: {error}", m.identity_unavailable), true)));
                 return;
             }
         };
         pending.set(true);
-        status.set(Some(("Retuning identity…".to_string(), false)));
+        status.set(Some((m.retuning.to_string(), false)));
         let requested_username = username.get_untracked();
         spawn_local(async move {
             match client::update_username(user.id, requested_username).await {
@@ -542,8 +564,11 @@ fn SettingsPage() -> impl IntoView {
                     Ok(()) => {
                         username.set(updated.username.clone());
                         identity.set(IdentityState::Ready(updated.clone()));
-                        status.set(Some(("Identity updated.".to_string(), false)));
-                        toast.show(format!("Now transmitting as {}", updated.username), false);
+                        status.set(Some((m.identity_updated.to_string(), false)));
+                        toast.show(
+                            m.now_transmitting.replace("{name}", &updated.username),
+                            false,
+                        );
                     }
                     Err(error) => status.set(Some((error, true))),
                 },
@@ -554,17 +579,17 @@ fn SettingsPage() -> impl IntoView {
     };
 
     view! {
-        <Title text="Settings | BeamRS"/>
+        <Title text=format!("{} | BeamRS", m.settings)/>
         <section class="page-heading">
-            <div><span class="eyebrow">"Signal controls"</span><h1>"Settings"</h1></div>
-            <p>"Your identity is stored in this browser. BeamRS has no authentication, matching the original Beam experience."</p>
+            <div><span class="eyebrow">{m.controls}</span><h1>{m.settings}</h1></div>
+            <p>{m.settings_intro}</p>
         </section>
         <div class="settings-grid">
             <section class="panel">
-                <h2>"Display name"</h2>
-                <p>"Use letters, numbers, dashes, or underscores. Changing this name updates your existing profile."</p>
+                <h2>{m.display_name}</h2>
+                <p>{m.username_help}</p>
                 <form class="stacked-form" on:submit=submit>
-                    <label for="username-input">"Username"</label>
+                    <label for="username-input">{m.username}</label>
                     <input
                         id="username-input"
                         name="username"
@@ -575,18 +600,31 @@ fn SettingsPage() -> impl IntoView {
                         on:input=move |event| username.set(event_target_value(&event))
                     />
                     <button class="primary-button" type="submit" disabled=move || pending.get()>
-                        "Update identity"
+                        {m.update_identity}
                     </button>
                     <FormStatus status/>
                 </form>
             </section>
             <BeamCanvas/>
+            <section class="panel">
+                <form method="post" action="/settings/language" class="stacked-form">
+                    <label for="display-language">{m.language}</label>
+                    <select id="display-language" name="lang">
+                        {Locale::SUPPORTED.into_iter().map(|option| {
+                                let selected = option == locale;
+                                view! { <option value=option.code() lang=option.code() selected=selected>{option.native_name()}</option> }
+                            }).collect_view()}
+                    </select>
+                    <button class="secondary-button" type="submit">{m.save_language}</button>
+                </form>
+            </section>
         </div>
     }
 }
 
 #[component]
 fn BeamCanvas() -> impl IntoView {
+    let m = messages();
     let canvas = NodeRef::<html::Canvas>::new();
     let _canvas_for_view = canvas;
     let passes = RwSignal::new(0_u32);
@@ -597,19 +635,19 @@ fn BeamCanvas() -> impl IntoView {
     view! {
         <section class="panel beam-lab">
             <div>
-                <span class="eyebrow">"Optics lab"</span>
-                <h2>"Beam pass counter"</h2>
-                <p>"A tiny Rust/WASM signal rendered directly with the browser Canvas API."</p>
+                <span class="eyebrow">{m.optics_lab}</span>
+                <h2>{m.pass_counter}</h2>
+                <p>{m.canvas_info}</p>
             </div>
             <canvas
                 node_ref=_canvas_for_view
                 width="640"
                 height="220"
-                aria-label="Animated red beam traveling across an optics track"
+                aria-label=m.canvas_label
             ></canvas>
             <div class="counter">
                 <strong>{move || passes.get()}</strong>
-                <span>"completed passes"</span>
+                <span>{m.passes}</span>
             </div>
         </section>
     }
@@ -724,6 +762,7 @@ fn PagedRayList(
     initial: FeedPage,
     empty_message: &'static str,
 ) -> impl IntoView {
+    let m = messages();
     let rays = RwSignal::new(initial.rays);
     let cursor = RwSignal::new(initial.next_cursor);
     let loading = RwSignal::new(false);
@@ -765,7 +804,7 @@ fn PagedRayList(
                             disabled=move || loading.get()
                             on:click=load_more.clone()
                         >
-                            {move || if loading.get() { "Loading…" } else { "Load more rays" }}
+                            {move || if loading.get() { m.loading } else { m.load_more }}
                         </button>
                     </div>
                 }
@@ -816,6 +855,8 @@ fn RayList(rays: RwSignal<Vec<Ray>>, empty_message: &'static str) -> impl IntoVi
 
 #[component]
 fn RayCard(ray: Ray) -> impl IntoView {
+    let locale = expect_context::<Locale>();
+    let m = locale.messages();
     let identity = expect_context::<RwSignal<IdentityState>>();
     let toast = expect_context::<ToastContext>();
     let count = RwSignal::new(ray.prism_count);
@@ -841,11 +882,11 @@ fn RayCard(ray: Ray) -> impl IntoView {
         let user = match identity.get_untracked() {
             IdentityState::Ready(user) => user,
             IdentityState::Loading => {
-                toast.show("Identity is still connecting.", true);
+                toast.show(m.identity_pending, true);
                 return;
             }
             IdentityState::Error(error) => {
-                toast.show(format!("Identity unavailable: {error}"), true);
+                toast.show(format!("{}: {error}", m.identity_unavailable), true);
                 return;
             }
         };
@@ -862,19 +903,19 @@ fn RayCard(ray: Ray) -> impl IntoView {
             pending.set(false);
         });
     };
-    let author = if ray.user_name.is_empty() {
-        "Unknown".to_string()
-    } else {
-        ray.user_name
-    };
+    let author = ray.user_name;
 
     view! {
         <article class="ray-card">
             <div class="ray-accent" aria-hidden="true"></div>
             <div class="ray-body">
                 <div class="ray-meta">
-                    <A href=format!("/user/{author}")>"@"{author.clone()}</A>
-                    <span>{format!("Ray #{}", ray.id)}</span>
+                    {if author.is_empty() {
+                        view! { <span>{m.unknown}</span> }.into_any()
+                    } else {
+                        view! { <A href=format!("/user/{author}")>"@"{author}</A> }.into_any()
+                    }}
+                    <span>{m.ray_number.replace("{id}", &ray.id.to_string())}</span>
                 </div>
                 <p>{ray.text}</p>
                 <button
@@ -889,10 +930,7 @@ fn RayCard(ray: Ray) -> impl IntoView {
                         {move || if prismed.get() { "◆" } else { "◇" }}
                     </span>
                     <span class="prism-count">
-                        {move || {
-                            let count = count.get();
-                            format!("{count} {}", if count == 1 { "prism" } else { "prisms" })
-                        }}
+                        {move || locale.prism_count(count.get())}
                     </span>
                 </button>
             </div>
@@ -936,23 +974,25 @@ fn PageLoading(message: &'static str) -> impl IntoView {
 
 #[component]
 fn PageError(message: String) -> impl IntoView {
+    let m = messages();
     view! {
         <div class="page-state error" role="alert">
-            <h1>"Signal lost"</h1>
+            <h1>{m.signal_lost}</h1>
             <p>{message}</p>
-            <A href="/" attr:class="primary-button">"Return home"</A>
+            <A href="/" attr:class="primary-button">{m.return_home}</A>
         </div>
     }
 }
 
 #[component]
 fn NotFoundPage() -> impl IntoView {
+    let m = messages();
     view! {
-        <Title text="Not found | BeamRS"/>
+        <Title text=format!("{} | BeamRS", m.not_found)/>
         <div class="page-state error">
-            <h1>"Frequency not found"</h1>
-            <p>"The requested route is outside the known spectrum."</p>
-            <A href="/" attr:class="primary-button">"Return home"</A>
+            <h1>{m.frequency_not_found}</h1>
+            <p>{m.route_unknown}</p>
+            <A href="/" attr:class="primary-button">{m.return_home}</A>
         </div>
     }
 }
