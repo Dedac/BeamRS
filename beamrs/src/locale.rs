@@ -104,7 +104,9 @@ fn request_locale(headers: &axum::http::HeaderMap) -> Locale {
             &mut preferences[i]
         };
 
-        let rank = (weight, std::cmp::Reverse(index));
+        // Prefer each locale's exact range over regional fallbacks.
+        let exact = range != "*" && !range.contains('-');
+        let rank = (exact, weight, std::cmp::Reverse(index));
         *slot = Some(slot.map_or(rank, |previous| rank.max(previous)));
     }
 
@@ -112,7 +114,10 @@ fn request_locale(headers: &axum::http::HeaderMap) -> Locale {
         .into_iter()
         .zip(preferences)
         .rev() // For a wildcard tie, prefer the first supported locale (English).
-        .filter_map(|(lang, rank)| rank.or(wildcard).map(|rank| (lang, rank)))
+        .filter_map(|(lang, rank)| {
+            rank.or(wildcard)
+                .map(|(_, weight, order)| (lang, (weight, order)))
+        })
         .filter(|(_, (weight, _))| *weight > 0)
         .max_by_key(|(_, rank)| *rank)
         .map_or(Locale::En, |(lang, _)| lang)
